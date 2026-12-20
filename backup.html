@@ -1,0 +1,411 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#101a3d">
+<title>Backup and Restore · SARASWATI</title>
+<link rel="icon" href="icon-192.png">
+<style>
+  :root{--navy:#101a3d;--navy-2:#1d2b5c;--maroon:#8a2434;--gold:#c8a46a;--ink:#1c2233;--mute:#5d6578;--line:#e3e6ee;--bg:#f4f5fa;--card:#fff;--ok:#1b7f4b;--bad:#b3261e;--warn:#8a5a00}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;line-height:1.55;font-size:15px}
+  header{background:var(--navy);color:#fff;padding:14px 16px;display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:5}
+  header img{width:38px;height:38px;border-radius:50%;background:#fff}
+  header b{display:block;letter-spacing:.14em;font-size:14px}
+  header span{font-size:12px;opacity:.8}
+  header button{margin-left:auto}
+  main{max-width:760px;margin:0 auto;padding:16px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px;margin-bottom:14px}
+  h1{font-size:21px;margin:4px 0 6px;color:var(--navy)}
+  h2{font-size:17px;margin:0 0 8px;color:var(--navy)}
+  p{margin:0 0 10px}
+  .mute{color:var(--mute);font-size:13px}
+  label{display:block;font-weight:600;margin:10px 0 4px}
+  input[type=email],input[type=password],select{width:100%;padding:12px;border:1px solid var(--line);border-radius:12px;font-size:16px;background:#fff}
+  input[type=file]{width:100%;padding:10px 0;font-size:15px}
+  button{font:inherit;font-weight:700;border:0;border-radius:12px;padding:12px 16px;min-height:46px;background:var(--navy);color:#fff;cursor:pointer}
+  button.sec{background:#fff;color:var(--navy);border:1px solid var(--navy)}
+  button.red{background:var(--maroon)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+  .tabs{display:flex;gap:8px;margin-bottom:14px}
+  .tabs button{flex:1;background:#fff;color:var(--navy);border:1px solid var(--line)}
+  .tabs button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+  table{width:100%;border-collapse:collapse;font-size:14px;margin-top:8px}
+  td,th{text-align:left;padding:7px 5px;border-top:1px solid var(--line);vertical-align:top}
+  th{color:var(--mute);font-weight:600}
+  td.n,th.n{text-align:right;white-space:nowrap}
+  .msg{padding:12px 14px;border-radius:12px;margin:10px 0;font-size:14px}
+  .msg.ok{background:#e8f6ee;color:var(--ok)}
+  .msg.bad{background:#fdecea;color:var(--bad)}
+  .msg.warn{background:#fff4dc;color:var(--warn)}
+  .bar{height:10px;background:var(--line);border-radius:6px;overflow:hidden;margin:10px 0}
+  .bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .2s}
+  .chk{display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-weight:500}
+  .chk input{width:22px;height:22px;margin-top:2px;flex:none}
+  [hidden]{display:none!important}
+  :focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.png" alt="SARASWATI logo">
+  <div><b>SARASWATI</b><span>Master Admin · Backup and Restore</span></div>
+  <button id="logout" class="sec" hidden>Sign out</button>
+</header>
+<main>
+
+<!-- SIGN IN -->
+<section id="v-login" class="card" hidden>
+  <h1>Master Admin sign in</h1>
+  <p class="mute">Only the Master Admin can open this page.</p>
+  <label for="em">Email</label>
+  <input id="em" type="email" autocomplete="username" inputmode="email">
+  <label for="pw">Password</label>
+  <input id="pw" type="password" autocomplete="current-password">
+  <div class="row"><button id="login">Sign in</button></div>
+  <div id="login-msg" role="alert"></div>
+</section>
+
+<!-- APP -->
+<section id="v-app" hidden>
+  <div class="tabs" role="tablist">
+    <button id="t-backup" class="on" role="tab">Backup</button>
+    <button id="t-restore" role="tab">Restore</button>
+  </div>
+
+  <!-- BACKUP -->
+  <div id="p-backup">
+    <div class="card">
+      <h1>Backup all schools</h1>
+      <p>Saves the data of <b>every school</b> into one file on this phone. It only reads data. Nothing is changed or deleted.</p>
+      <div class="msg warn">Take a backup <b>before every database (SQL) update</b>. Keep the file private. It contains student and parent details.</div>
+      <div class="row"><button id="do-backup">Download backup now</button></div>
+      <div class="bar" id="b-bar" hidden><i></i></div>
+      <p class="mute" id="b-status" role="status"></p>
+      <div id="b-result"></div>
+    </div>
+    <div class="card">
+      <h2>What is NOT inside the backup</h2>
+      <p class="mute">Login passwords are kept by Supabase and cannot be copied from this page. After a restore, people who already have a login can still sign in. Deleted logins must be created again. The Supabase Pro plan daily backup is the only way to protect logins.</p>
+    </div>
+  </div>
+
+  <!-- RESTORE -->
+  <div id="p-restore" hidden>
+    <div class="card">
+      <h1>Restore from backup</h1>
+      <p><b>Safe mode:</b> this only <b>adds rows that are missing</b>. It never deletes anything and never changes a row that already exists.</p>
+      <label for="rf">Choose the backup file</label>
+      <input id="rf" type="file" accept=".json,application/json">
+      <label for="rs">Which school</label>
+      <select id="rs" disabled><option value="">All schools</option></select>
+      <div class="row"><button id="do-preview" disabled>Check file (no changes)</button></div>
+      <div class="bar" id="r-bar" hidden><i></i></div>
+      <p class="mute" id="r-status" role="status"></p>
+      <div id="r-preview"></div>
+      <div id="r-confirm" hidden>
+        <label class="chk"><input type="checkbox" id="r-ok"> <span>I have checked the numbers above. Add the missing rows now.</span></label>
+        <div class="row"><button id="do-restore" class="red" disabled>Restore missing rows</button></div>
+      </div>
+      <div id="r-result"></div>
+    </div>
+  </div>
+</section>
+
+<p class="mute" style="text-align:center">SARASWATI by Basava Enterprises</p>
+</main>
+
+<script>
+(function () {
+  var started = false;
+  function ready() { if (started || !window.supabase) return; started = true; window.__main(); }
+  function load(u) { var s = document.createElement('script'); s.src = u; s.onload = ready; document.head.appendChild(s); }
+  load('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2');
+  setTimeout(function () { if (!window.supabase) load('https://unpkg.com/@supabase/supabase-js@2'); }, 7000);
+})();
+</script>
+<script>
+window.__main = function () {
+  'use strict';
+  var SUPABASE_URL = 'https://mfywdmtdrnlkflsqctxo.supabase.co';
+  var SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_Zl3gmN63TvvZZUUeU8Xt5w_WkDUtBWh';
+  // own storage key so this page never replaces a Principal/Teacher sign-in on the same phone
+  var sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY,
+    { auth: { storageKey: 'sb-saraswati-backup-admin', persistSession: true, autoRefreshToken: true } });
+  var $ = function (id) { return document.getElementById(id); };
+
+  // Order matters for restore (parents before children). pk = unique column used to find missing rows.
+  var TABLES = [
+    { t: 'schools', pk: 'id', school: 'id' },
+    { t: 'profiles', pk: 'id' },
+    { t: 'classes', pk: 'id' },
+    { t: 'teachers', pk: 'id' },
+    { t: 'students', pk: 'id' },
+    { t: 'teacher_assignments', pk: 'id' },
+    { t: 'attendance_sessions', pk: 'id' },
+    { t: 'student_attendance', pk: 'id' },
+    { t: 'school_holidays', pk: 'id' },
+    { t: 'school_notices', pk: 'id' },
+    { t: 'saturday_tests', pk: 'id' },
+    { t: 'saturday_results', pk: 'id' },
+    { t: 'syllabus_progress', pk: 'id' },
+    { t: 'teacher_leaves', pk: 'id' },
+    { t: 'leave_replacement_history', pk: 'id' },
+    { t: 'user_notifications', pk: 'id' },
+    { t: 'school_privacy', pk: 'school_id' },
+    { t: 'data_requests', pk: 'id' },
+    { t: 'consent_logs', pk: 'id' },
+    { t: 'audit_logs', pk: 'id' },
+    { t: 'security_events', pk: 'id' },
+    { t: 'whatsapp_dispatch_logs', pk: 'id' },
+    { t: 'whatsapp_send_log', pk: 'id' }
+  ];
+  var PAGE = 1000, BATCH = 100;
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function show(id, on) { $(id).hidden = !on; }
+  function msg(el, cls, text) { el.innerHTML = '<div class="msg ' + cls + '">' + esc(text) + '</div>'; }
+  function bar(id, frac) { var b = $(id); b.hidden = false; b.firstElementChild.style.width = Math.round(frac * 100) + '%'; }
+  function errText(e) { return (e && (e.message || e.details)) ? (e.message || e.details) : 'unknown error'; }
+
+  // ---------- sign in / access check ----------
+  async function isMaster() {
+    // same check as the Master Admin panel: profile role must be master_admin and no school attached
+    try {
+      var u = await sb.auth.getUser(); var uid = u && u.data && u.data.user && u.data.user.id;
+      if (!uid) return false;
+      var r = await sb.from('profiles').select('role, school_id').eq('id', uid).maybeSingle();
+      if (r.error || !r.data) return false;
+      return String(r.data.role || '').trim().toLowerCase() === 'master_admin' && r.data.school_id === null;
+    } catch (e) { return false; }
+  }
+  async function enter() {
+    var s = await sb.auth.getSession();
+    if (!s.data || !s.data.session) { show('v-login', true); show('v-app', false); show('logout', false); return; }
+    if (!(await isMaster())) {
+      await sb.auth.signOut();
+      show('v-login', true); show('v-app', false); show('logout', false);
+      msg($('login-msg'), 'bad', 'This account is not the Master Admin.');
+      return;
+    }
+    show('v-login', false); show('v-app', true); show('logout', true);
+  }
+  $('login').addEventListener('click', async function () {
+    var em = $('em').value.trim().toLowerCase(), pw = $('pw').value;
+    if (!em || !pw) { msg($('login-msg'), 'bad', 'Enter email and password.'); return; }
+    $('login').disabled = true; $('login-msg').innerHTML = '';
+    try {
+      var r = await sb.auth.signInWithPassword({ email: em, password: pw });
+      if (r.error) msg($('login-msg'), 'bad', 'Sign in failed. Check email and password.');
+      else await enter();
+    } catch (e) { msg($('login-msg'), 'bad', 'No internet. Please try again.'); }
+    $('login').disabled = false; $('pw').value = '';
+  });
+  $('logout').addEventListener('click', async function () { await sb.auth.signOut(); location.reload(); });
+  $('t-backup').addEventListener('click', function () { tab('backup'); });
+  $('t-restore').addEventListener('click', function () { tab('restore'); });
+  function tab(n) {
+    show('p-backup', n === 'backup'); show('p-restore', n === 'restore');
+    $('t-backup').className = n === 'backup' ? 'on' : ''; $('t-restore').className = n === 'restore' ? 'on' : '';
+  }
+
+  // ---------- reading ----------
+  async function readAll(def, onPage) {
+    var rows = [], from = 0;
+    for (;;) {
+      var q = sb.from(def.t).select('*').order(def.pk, { ascending: true }).range(from, from + PAGE - 1);
+      var r = await q;
+      if (r.error) throw r.error;
+      var got = r.data || [];
+      rows = rows.concat(got);
+      if (onPage) onPage(rows.length);
+      if (got.length < PAGE) break;
+      from += PAGE;
+    }
+    return rows;
+  }
+  async function readIds(def) {
+    var ids = new Set(), from = 0;
+    for (;;) {
+      var r = await sb.from(def.t).select(def.pk).order(def.pk, { ascending: true }).range(from, from + PAGE - 1);
+      if (r.error) throw r.error;
+      var got = r.data || [];
+      got.forEach(function (x) { ids.add(String(x[def.pk])); });
+      if (got.length < PAGE) break;
+      from += PAGE;
+    }
+    return ids;
+  }
+
+  // ---------- backup ----------
+  function stamp() {
+    var d = new Date(), p = function (n) { return String(n).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + '_' + p(d.getHours()) + p(d.getMinutes());
+  }
+  function saveFile(name, text) {
+    var blob = new Blob([text], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  }
+  $('do-backup').addEventListener('click', async function () {
+    var btn = $('do-backup'); btn.disabled = true; $('b-result').innerHTML = '';
+    var out = { app: 'SARASWATI', kind: 'full-backup', version: 1, created_at: new Date().toISOString(), tables: {} };
+    var report = [], failed = 0, total = 0;
+    for (var i = 0; i < TABLES.length; i++) {
+      var d = TABLES[i];
+      $('b-status').textContent = 'Reading ' + d.t + ' (' + (i + 1) + ' of ' + TABLES.length + ')...';
+      bar('b-bar', i / TABLES.length);
+      try {
+        var rows = await readAll(d, function (n) { $('b-status').textContent = 'Reading ' + d.t + ': ' + n + ' rows...'; });
+        out.tables[d.t] = { pk: d.pk, rows: rows };
+        report.push({ t: d.t, n: rows.length, ok: true });
+        total += rows.length;
+      } catch (e) {
+        failed++;
+        report.push({ t: d.t, n: 0, ok: false, why: errText(e) });
+      }
+    }
+    bar('b-bar', 1);
+    var h = '<table><tr><th>Table</th><th class="n">Rows saved</th><th>Status</th></tr>';
+    report.forEach(function (r) {
+      h += '<tr><td>' + esc(r.t) + '</td><td class="n">' + r.n + '</td><td>' + (r.ok ? 'Saved' : '<span style="color:var(--bad)">Not saved: ' + esc(r.why) + '</span>') + '</td></tr>';
+    });
+    h += '</table>';
+    var sc = out.tables.schools ? out.tables.schools.rows.length : 0;
+    if (!sc) {
+      $('b-status').textContent = '';
+      $('b-result').innerHTML = '<div class="msg bad">Backup stopped. No schools could be read, so no file was made. Please check the sign in and try again.</div>' + h;
+      btn.disabled = false; return;
+    }
+    var name = 'SARASWATI-backup-' + stamp() + '.json';
+    try { saveFile(name, JSON.stringify(out)); } catch (e) {
+      $('b-result').innerHTML = '<div class="msg bad">The file could not be created on this phone (' + esc(errText(e)) + '). Free some space and try again.</div>' + h;
+      btn.disabled = false; return;
+    }
+    $('b-status').textContent = '';
+    var head = failed
+      ? '<div class="msg warn">Backup file downloaded, but ' + failed + ' table(s) could not be read (see below). Do not rely on this file for those tables.</div>'
+      : '<div class="msg ok">Backup file downloaded: ' + esc(name) + '. Schools: ' + sc + ', total rows: ' + total + '. Find it in your Downloads folder and keep a copy in Google Drive.</div>';
+    $('b-result').innerHTML = head + h;
+    btn.disabled = false;
+  });
+
+  // ---------- restore ----------
+  var fileData = null, plan = null;
+  $('rf').addEventListener('change', function () {
+    fileData = null; plan = null; show('r-confirm', false);
+    $('r-preview').innerHTML = ''; $('r-result').innerHTML = ''; $('r-ok').checked = false; $('do-restore').disabled = true;
+    var f = $('rf').files[0];
+    $('do-preview').disabled = true; $('rs').disabled = true;
+    if (!f) return;
+    if (f.size > 120 * 1024 * 1024) { msg($('r-result'), 'bad', 'File is too large (over 120 MB).'); return; }
+    var rd = new FileReader();
+    rd.onload = function () {
+      try {
+        var j = JSON.parse(rd.result);
+        if (!j || j.app !== 'SARASWATI' || j.kind !== 'full-backup' || !j.tables) throw new Error('bad');
+        fileData = j;
+        var sel = $('rs'); sel.innerHTML = '<option value="">All schools</option>';
+        var sch = (j.tables.schools && j.tables.schools.rows) || [];
+        sch.forEach(function (s) {
+          var o = document.createElement('option'); o.value = s.id;
+          o.textContent = s.name || s.school_name || s.id; sel.appendChild(o);
+        });
+        sel.disabled = false; $('do-preview').disabled = false;
+        $('r-status').textContent = 'File read. Backup made on ' + new Date(j.created_at).toLocaleString() + '.';
+      } catch (e) {
+        msg($('r-result'), 'bad', 'This is not a SARASWATI backup file.');
+      }
+    };
+    rd.onerror = function () { msg($('r-result'), 'bad', 'The file could not be read.'); };
+    rd.readAsText(f);
+  });
+
+  function filterRows(def, rows, schoolId) {
+    if (!schoolId) return rows;
+    var col = def.school || 'school_id';
+    return rows.filter(function (r) { return String(r[col]) === schoolId; });
+  }
+
+  $('do-preview').addEventListener('click', async function () {
+    if (!fileData) return;
+    var btn = $('do-preview'); btn.disabled = true; show('r-confirm', false); $('r-result').innerHTML = '';
+    var schoolId = $('rs').value;
+    plan = [];
+    var h = '<table><tr><th>Table</th><th class="n">In file</th><th class="n">Already there</th><th class="n">Will add</th></tr>';
+    var willAdd = 0, problems = 0;
+    for (var i = 0; i < TABLES.length; i++) {
+      var d = TABLES[i], tb = fileData.tables[d.t];
+      $('r-status').textContent = 'Checking ' + d.t + '...'; bar('r-bar', i / TABLES.length);
+      if (!tb || !tb.rows) continue;
+      var rows = filterRows(d, tb.rows, schoolId);
+      if (!rows.length) continue;
+      try {
+        var ids = await readIds(d);
+        var missing = rows.filter(function (r) { return r[d.pk] != null && !ids.has(String(r[d.pk])); });
+        plan.push({ d: d, missing: missing });
+        willAdd += missing.length;
+        h += '<tr><td>' + esc(d.t) + '</td><td class="n">' + rows.length + '</td><td class="n">' + (rows.length - missing.length) + '</td><td class="n"><b>' + missing.length + '</b></td></tr>';
+      } catch (e) {
+        problems++;
+        h += '<tr><td>' + esc(d.t) + '</td><td class="n">' + rows.length + '</td><td colspan="2" style="color:var(--bad)">Cannot check: ' + esc(errText(e)) + '</td></tr>';
+      }
+    }
+    h += '</table>';
+    bar('r-bar', 1); $('r-status').textContent = '';
+    var head;
+    if (!willAdd) head = '<div class="msg ok">Nothing is missing. All rows in this file are already in the database.</div>';
+    else head = '<div class="msg warn">' + willAdd + ' missing row(s) will be added. Existing rows will not be touched.' + (problems ? ' ' + problems + ' table(s) could not be checked and will be skipped.' : '') + '</div>';
+    $('r-preview').innerHTML = head + h;
+    if (willAdd) show('r-confirm', true);
+    btn.disabled = false;
+  });
+
+  $('r-ok').addEventListener('change', function () { $('do-restore').disabled = !$('r-ok').checked; });
+
+  $('do-restore').addEventListener('click', async function () {
+    if (!plan || !$('r-ok').checked) return;
+    var btn = $('do-restore'); btn.disabled = true; $('do-preview').disabled = true; $('r-ok').disabled = true;
+    var res = [], done = 0, grand = plan.reduce(function (a, p) { return a + p.missing.length; }, 0);
+    for (var i = 0; i < plan.length; i++) {
+      var p = plan[i], d = p.d, added = 0, failed = 0, why = '';
+      for (var k = 0; k < p.missing.length; k += BATCH) {
+        var batch = p.missing.slice(k, k + BATCH);
+        $('r-status').textContent = 'Adding ' + d.t + ': ' + Math.min(k + BATCH, p.missing.length) + ' of ' + p.missing.length + '...';
+        bar('r-bar', grand ? done / grand : 1);
+        var r = await sb.from(d.t).upsert(batch, { onConflict: d.pk, ignoreDuplicates: true });
+        if (!r.error) { added += batch.length; done += batch.length; continue; }
+        // retry one by one so a single bad row does not block the rest
+        for (var m = 0; m < batch.length; m++) {
+          var r1 = await sb.from(d.t).upsert([batch[m]], { onConflict: d.pk, ignoreDuplicates: true });
+          if (r1.error) { failed++; if (!why) why = errText(r1.error); } else added++;
+          done++;
+        }
+      }
+      res.push({ t: d.t, added: added, failed: failed, why: why });
+    }
+    bar('r-bar', 1); $('r-status').textContent = '';
+    var tot = 0, bad = 0;
+    var h = '<table><tr><th>Table</th><th class="n">Added</th><th>Problems</th></tr>';
+    res.forEach(function (x) {
+      tot += x.added; bad += x.failed;
+      h += '<tr><td>' + esc(x.t) + '</td><td class="n">' + x.added + '</td><td>' + (x.failed ? '<span style="color:var(--bad)">' + x.failed + ' not added: ' + esc(x.why) + '</span>' : '-') + '</td></tr>';
+    });
+    h += '</table>';
+    $('r-result').innerHTML = (bad
+      ? '<div class="msg warn">Restore finished. ' + tot + ' row(s) added, ' + bad + ' could not be added (see below).</div>'
+      : '<div class="msg ok">Restore finished. ' + tot + ' row(s) added.</div>') + h;
+    show('r-confirm', false); $('r-ok').disabled = false; $('r-ok').checked = false;
+    plan = null; $('do-preview').disabled = false;
+  });
+
+  enter();
+};
+</script>
+</body>
+</html>
