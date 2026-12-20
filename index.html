@@ -311,7 +311,7 @@
         ['ACCOUNT MANAGEMENT', [['Principal Accounts', 'principals', '♙'], ['User Management', 'users', '♧']]],
         ['SUBSCRIPTION MANAGEMENT', [['Subscription Plans', 'plans', '◈'], ['Active Subscriptions', 'subscriptions', '◉'], ['Expiring Subscriptions', 'expiring', '◷'], ['Due Payments', 'due-payments', '＄'], ['Payment History', 'payments', '⇄']]],
         ['WHATSAPP MANAGEMENT', [['WhatsApp Overview', 'whatsapp', '◌'], ['School-wise Usage', 'wa-usage', '▥'], ['Message Logs', 'message-logs', '☷'], ['Failed Messages', 'failed-messages', '⚠']]],
-        ['SYSTEM MANAGEMENT', [['System Monitoring', 'monitoring', '⌁'], ['Technical Issues', 'issues', '⚑'], ['Notifications', 'notifications', '♧'], ['Audit Logs', 'audit', '◷'], ['Settings', 'settings', '⚙']]]
+        ['SYSTEM MANAGEMENT', [['System Monitoring', 'monitoring', '⌁'], ['Technical Issues', 'issues', '⚑'], ['Notifications', 'notifications', '♧'], ['Audit Logs', 'audit', '◷'], ['Backup and Restore', 'backup', '⛁'], ['Settings', 'settings', '⚙']]]
       ];
 
       let currentUserId = null;
@@ -493,6 +493,7 @@
         issues: ['Technical issues', 'Operational alerts and delivery exceptions.'],
         notifications: ['Notifications', 'Cross-device platform alerts and reminders.'],
         audit: ['Audit logs', 'Immutable append-only record of platform and school actions.'],
+        backup: ['Backup and restore', 'Save the data of all schools to a file, and add back missing rows if an update goes wrong.'],
         settings: ['Settings', 'Platform configuration and security rules.']
       })[route] || ['Master admin', 'Platform administration'];
 
@@ -718,10 +719,202 @@
           case 'issues': return whatsappPlatformPage('failed');
           case 'notifications': return notificationsPage();
           case 'audit': return auditPage();
+          case 'backup': return BK.page();
           case 'settings': return pendingModulePage('Platform Settings', 'Global SARASWATI platform security, IST timezone (Asia/Kolkata), and school isolation rules are active.');
           default: return dashboard();
         }
       }
+
+      // ===== BACKUP AND RESTORE START (read-only backup; restore only adds missing rows) =====
+      const BK = (() => {
+        const TABLES = [
+          { t: 'schools', pk: 'id', school: 'id' }, { t: 'profiles', pk: 'id' }, { t: 'classes', pk: 'id' },
+          { t: 'teachers', pk: 'id' }, { t: 'students', pk: 'id' }, { t: 'teacher_assignments', pk: 'id' },
+          { t: 'attendance_sessions', pk: 'id' }, { t: 'student_attendance', pk: 'id' }, { t: 'school_holidays', pk: 'id' },
+          { t: 'school_notices', pk: 'id' }, { t: 'saturday_tests', pk: 'id' }, { t: 'saturday_results', pk: 'id' },
+          { t: 'syllabus_progress', pk: 'id' }, { t: 'teacher_leaves', pk: 'id' }, { t: 'leave_replacement_history', pk: 'id' },
+          { t: 'user_notifications', pk: 'id' }, { t: 'school_privacy', pk: 'school_id' }, { t: 'data_requests', pk: 'id' },
+          { t: 'consent_logs', pk: 'id' }, { t: 'audit_logs', pk: 'id' }, { t: 'security_events', pk: 'id' },
+          { t: 'whatsapp_dispatch_logs', pk: 'id' }, { t: 'whatsapp_send_log', pk: 'id' }
+        ];
+        const PAGE = 1000, BATCH = 100;
+        let fileData = null, plan = null, busy = false;
+        const $b = id => document.getElementById(id);
+        const msg = (cls, text) => `<div class="demo-banner" style="margin:10px 0;${cls === 'bad' ? 'background:#fdecea;color:#b3261e' : cls === 'warn' ? 'background:#fff4dc;color:#8a5a00' : 'background:#e8f6ee;color:#1b7f4b'}">${esc(text)}</div>`;
+        const errText = e => (e && (e.message || e.details)) || 'unknown error';
+        const setStatus = (id, t) => { const el = $b(id); if (el) el.textContent = t; };
+        const setHtml = (id, h) => { const el = $b(id); if (el) el.innerHTML = h; };
+        function bar(id, f) { const b = $b(id); if (!b) return; b.hidden = false; b.firstElementChild.style.width = Math.round(f * 100) + '%'; }
+        const barHtml = id => `<div id="${id}" hidden style="height:10px;background:#e8ece6;border-radius:6px;overflow:hidden;margin:10px 0"><i style="display:block;height:100%;width:0;background:var(--green2);transition:width .2s"></i></div>`;
+
+        function page() {
+          return `${banner()}
+          <section class="panel" style="margin-bottom:14px">
+            <div class="panel-head"><div><div class="panel-title">Backup all schools</div><div class="panel-sub">Saves every school's data into one file on this device. It only reads data. Nothing is changed or deleted.</div></div></div>
+            ${msg('warn', 'Take a backup before every database (SQL) update. Keep the file private: it contains student and parent details.')}
+            <button class="btn primary" data-action="bk-backup" id="bk-backup-btn">Download backup now</button>
+            ${barHtml('bk-b-bar')}<p id="bk-b-status" role="status" style="font-size:11px;color:var(--muted)"></p><div id="bk-b-result"></div>
+          </section>
+          <section class="panel" style="margin-bottom:14px">
+            <div class="panel-head"><div><div class="panel-title">Restore from backup</div><div class="panel-sub">Safe mode: only adds rows that are missing. Never deletes anything and never changes a row that already exists.</div></div></div>
+            <label style="display:block;font-size:11px;font-weight:600;margin:6px 0 4px" for="bk-file">Backup file</label>
+            <input id="bk-file" type="file" accept=".json,application/json" style="font-size:12px;width:100%">
+            <label style="display:block;font-size:11px;font-weight:600;margin:10px 0 4px" for="bk-school">Which school</label>
+            <select id="bk-school" disabled style="width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;font-size:13px"><option value="">All schools</option></select>
+            <div style="margin-top:12px"><button class="btn" data-action="bk-preview" id="bk-preview-btn" disabled>Check file (no changes)</button></div>
+            ${barHtml('bk-r-bar')}<p id="bk-r-status" role="status" style="font-size:11px;color:var(--muted)"></p>
+            <div id="bk-r-preview"></div>
+            <div id="bk-r-confirm" hidden>
+              <label style="display:flex;gap:10px;align-items:flex-start;margin:12px 0;font-size:12px"><input type="checkbox" id="bk-ok" style="width:20px;height:20px;flex:none"><span>I have checked the numbers above. Add the missing rows now.</span></label>
+              <button class="btn danger" data-action="bk-restore" id="bk-restore-btn" disabled>Restore missing rows</button>
+            </div>
+            <div id="bk-r-result"></div>
+          </section>
+          <section class="panel">
+            <div class="panel-head"><div><div class="panel-title">What is not inside the backup</div></div></div>
+            <p style="font-size:12px;color:var(--muted);margin:0">Login passwords are kept by Supabase and cannot be copied from here. After a restore, people who still have a login can sign in. Deleted logins must be created again. The Supabase Pro plan daily backup is the only way to protect logins.</p>
+          </section>`;
+        }
+
+        async function readAll(d, onPage) {
+          let rows = [], from = 0;
+          for (;;) {
+            const r = await sb.from(d.t).select('*').order(d.pk, { ascending: true }).range(from, from + PAGE - 1);
+            if (r.error) throw r.error;
+            const got = r.data || []; rows = rows.concat(got); if (onPage) onPage(rows.length);
+            if (got.length < PAGE) break; from += PAGE;
+          }
+          return rows;
+        }
+        async function readIds(d) {
+          const ids = new Set(); let from = 0;
+          for (;;) {
+            const r = await sb.from(d.t).select(d.pk).order(d.pk, { ascending: true }).range(from, from + PAGE - 1);
+            if (r.error) throw r.error;
+            const got = r.data || []; got.forEach(x => ids.add(String(x[d.pk])));
+            if (got.length < PAGE) break; from += PAGE;
+          }
+          return ids;
+        }
+        const stamp = () => { const d = new Date(), p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`; };
+        function saveFile(name, text) {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name;
+          document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+        }
+
+        async function backup() {
+          if (busy) return; busy = true;
+          const btn = $b('bk-backup-btn'); if (btn) btn.disabled = true; setHtml('bk-b-result', '');
+          const out = { app: 'SARASWATI', kind: 'full-backup', version: 1, created_at: new Date().toISOString(), tables: {} };
+          const report = []; let failed = 0, total = 0;
+          for (let i = 0; i < TABLES.length; i++) {
+            const d = TABLES[i];
+            setStatus('bk-b-status', `Reading ${d.t} (${i + 1} of ${TABLES.length})...`); bar('bk-b-bar', i / TABLES.length);
+            try {
+              const rows = await readAll(d, n => setStatus('bk-b-status', `Reading ${d.t}: ${n} rows...`));
+              out.tables[d.t] = { pk: d.pk, rows }; report.push({ t: d.t, n: rows.length, ok: true }); total += rows.length;
+            } catch (e) { failed++; report.push({ t: d.t, n: 0, ok: false, why: errText(e) }); }
+          }
+          bar('bk-b-bar', 1);
+          const table = '<div class="table-wrap"><table class="data-table"><thead><tr><th>Table</th><th>Rows saved</th><th>Status</th></tr></thead><tbody>' +
+            report.map(r => `<tr><td>${esc(r.t)}</td><td>${r.n}</td><td>${r.ok ? 'Saved' : '<span style="color:#b3261e">Not saved: ' + esc(r.why) + '</span>'}</td></tr>`).join('') + '</tbody></table></div>';
+          const sc = out.tables.schools ? out.tables.schools.rows.length : 0;
+          setStatus('bk-b-status', '');
+          if (!sc) { setHtml('bk-b-result', msg('bad', 'Backup stopped. No schools could be read, so no file was made. Please sign in again and try.') + table); busy = false; if (btn) btn.disabled = false; return; }
+          const name = `SARASWATI-backup-${stamp()}.json`;
+          try { saveFile(name, JSON.stringify(out)); }
+          catch (e) { setHtml('bk-b-result', msg('bad', 'The file could not be created on this device (' + errText(e) + '). Free some space and try again.') + table); busy = false; if (btn) btn.disabled = false; return; }
+          setHtml('bk-b-result', (failed
+            ? msg('warn', `Backup file downloaded, but ${failed} table(s) could not be read (see below). Do not rely on this file for those tables.`)
+            : msg('ok', `Backup file downloaded: ${name}. Schools: ${sc}, total rows: ${total}. Keep a copy in Google Drive.`)) + table);
+          busy = false; if (btn) btn.disabled = false;
+          try { await recordPlatformAudit('Downloaded full backup', 'backup', '', null, { rows: total, tables_failed: failed }, ''); } catch (e) { /* audit is best effort */ }
+        }
+
+        function onFile(f) {
+          fileData = null; plan = null;
+          const conf = $b('bk-r-confirm'); if (conf) conf.hidden = true;
+          setHtml('bk-r-preview', ''); setHtml('bk-r-result', ''); const ok = $b('bk-ok'); if (ok) ok.checked = false;
+          const rb = $b('bk-restore-btn'); if (rb) rb.disabled = true;
+          const pb = $b('bk-preview-btn'), sel = $b('bk-school'); if (pb) pb.disabled = true; if (sel) sel.disabled = true;
+          if (!f) return;
+          if (f.size > 120 * 1024 * 1024) { setHtml('bk-r-result', msg('bad', 'File is too large (over 120 MB).')); return; }
+          const rd = new FileReader();
+          rd.onload = () => {
+            try {
+              const j = JSON.parse(rd.result);
+              if (!j || j.app !== 'SARASWATI' || j.kind !== 'full-backup' || !j.tables) throw new Error('bad');
+              fileData = j; sel.innerHTML = '<option value="">All schools</option>';
+              ((j.tables.schools && j.tables.schools.rows) || []).forEach(x => { const o = document.createElement('option'); o.value = x.id; o.textContent = x.name || x.school_name || x.id; sel.appendChild(o); });
+              sel.disabled = false; pb.disabled = false;
+              setStatus('bk-r-status', 'File read. Backup made on ' + new Date(j.created_at).toLocaleString() + '.');
+            } catch (e) { setHtml('bk-r-result', msg('bad', 'This is not a SARASWATI backup file.')); }
+          };
+          rd.onerror = () => setHtml('bk-r-result', msg('bad', 'The file could not be read.'));
+          rd.readAsText(f);
+        }
+        const filterRows = (d, rows, sid) => sid ? rows.filter(r => String(r[d.school || 'school_id']) === sid) : rows;
+
+        async function preview() {
+          if (!fileData || busy) return; busy = true;
+          const btn = $b('bk-preview-btn'); btn.disabled = true; $b('bk-r-confirm').hidden = true; setHtml('bk-r-result', '');
+          const sid = $b('bk-school').value; plan = []; let willAdd = 0, problems = 0, h = '';
+          for (let i = 0; i < TABLES.length; i++) {
+            const d = TABLES[i], tb = fileData.tables[d.t];
+            setStatus('bk-r-status', `Checking ${d.t}...`); bar('bk-r-bar', i / TABLES.length);
+            if (!tb || !tb.rows) continue;
+            const rows = filterRows(d, tb.rows, sid); if (!rows.length) continue;
+            try {
+              const ids = await readIds(d);
+              const missing = rows.filter(r => r[d.pk] != null && !ids.has(String(r[d.pk])));
+              plan.push({ d, missing }); willAdd += missing.length;
+              h += `<tr><td>${esc(d.t)}</td><td>${rows.length}</td><td>${rows.length - missing.length}</td><td><b>${missing.length}</b></td></tr>`;
+            } catch (e) { problems++; h += `<tr><td>${esc(d.t)}</td><td>${rows.length}</td><td colspan="2" style="color:#b3261e">Cannot check: ${esc(errText(e))}</td></tr>`; }
+          }
+          bar('bk-r-bar', 1); setStatus('bk-r-status', '');
+          const head = !willAdd ? msg('ok', 'Nothing is missing. All rows in this file are already in the database.')
+            : msg('warn', `${willAdd} missing row(s) will be added. Existing rows will not be touched.` + (problems ? ` ${problems} table(s) could not be checked and will be skipped.` : ''));
+          setHtml('bk-r-preview', head + '<div class="table-wrap"><table class="data-table"><thead><tr><th>Table</th><th>In file</th><th>Already there</th><th>Will add</th></tr></thead><tbody>' + h + '</tbody></table></div>');
+          if (willAdd) $b('bk-r-confirm').hidden = false;
+          btn.disabled = false; busy = false;
+        }
+
+        async function restore() {
+          const ok = $b('bk-ok'); if (!plan || !ok || !ok.checked || busy) return; busy = true;
+          const btn = $b('bk-restore-btn'); btn.disabled = true; $b('bk-preview-btn').disabled = true; ok.disabled = true;
+          const res = []; let done = 0; const grand = plan.reduce((a, p) => a + p.missing.length, 0);
+          for (const p of plan) {
+            const d = p.d; let added = 0, failed = 0, why = '';
+            for (let k = 0; k < p.missing.length; k += BATCH) {
+              const batch = p.missing.slice(k, k + BATCH);
+              setStatus('bk-r-status', `Adding ${d.t}: ${Math.min(k + BATCH, p.missing.length)} of ${p.missing.length}...`); bar('bk-r-bar', grand ? done / grand : 1);
+              const r = await sb.from(d.t).upsert(batch, { onConflict: d.pk, ignoreDuplicates: true });
+              if (!r.error) { added += batch.length; done += batch.length; continue; }
+              for (const row of batch) {
+                const r1 = await sb.from(d.t).upsert([row], { onConflict: d.pk, ignoreDuplicates: true });
+                if (r1.error) { failed++; if (!why) why = errText(r1.error); } else added++;
+                done++;
+              }
+            }
+            res.push({ t: d.t, added, failed, why });
+          }
+          bar('bk-r-bar', 1); setStatus('bk-r-status', '');
+          let tot = 0, bad = 0;
+          const rowsH = res.map(x => { tot += x.added; bad += x.failed; return `<tr><td>${esc(x.t)}</td><td>${x.added}</td><td>${x.failed ? '<span style="color:#b3261e">' + x.failed + ' not added: ' + esc(x.why) + '</span>' : '-'}</td></tr>`; }).join('');
+          setHtml('bk-r-result', (bad ? msg('warn', `Restore finished. ${tot} row(s) added, ${bad} could not be added (see below).`) : msg('ok', `Restore finished. ${tot} row(s) added.`)) +
+            '<div class="table-wrap"><table class="data-table"><thead><tr><th>Table</th><th>Added</th><th>Problems</th></tr></thead><tbody>' + rowsH + '</tbody></table></div>');
+          $b('bk-r-confirm').hidden = true; ok.disabled = false; ok.checked = false; plan = null; $b('bk-preview-btn').disabled = false; busy = false;
+          try { await recordPlatformAudit('Restored missing rows from backup', 'backup', '', null, { rows_added: tot, rows_failed: bad }, ''); } catch (e) { /* audit is best effort */ }
+        }
+
+        document.addEventListener('change', e => {
+          if (e.target && e.target.id === 'bk-file') onFile(e.target.files[0]);
+          if (e.target && e.target.id === 'bk-ok') { const b = $b('bk-restore-btn'); if (b) b.disabled = !e.target.checked; }
+        });
+        return { page, backup, preview, restore };
+      })();
+      // ===== BACKUP AND RESTORE END =====
 
       async function go(key) {
         if (key === 'add-school') { openSchoolForm(); return; }
@@ -1008,6 +1201,9 @@
         const action = el.dataset.action;
         switch (action) {
           case 'menu': document.body.classList.toggle('mobile-open'); break;
+          case 'bk-backup': BK.backup(); break;
+          case 'bk-preview': BK.preview(); break;
+          case 'bk-restore': BK.restore(); break;
           case 'close-menu': document.body.classList.remove('mobile-open'); break;
           case 'refresh-live': notify('Refreshing live platform data…'); await loadLiveSchools(); break;
           case 'add-school': openSchoolForm(); break;
