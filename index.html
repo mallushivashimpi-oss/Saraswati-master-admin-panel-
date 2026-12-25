@@ -605,7 +605,7 @@
       function schoolDetail() {
         const s = schoolById(selectedSchoolId) || db.schools[0];
         if (!s) return `<div class="panel empty-state">Koi school select nahi hai. <button class="btn" data-route="schools">All schools</button></div>`;
-        return `${banner()}<div class="head-actions" style="margin:0 0 14px"><button class="btn" data-route="schools">← &nbsp;All schools</button><button class="btn" data-action="edit-school" data-id="${esc(s.id)}">✎ &nbsp;Edit school</button>${s.principal === 'Not assigned' ? `<button class="btn primary" data-action="add-principal" data-school-id="${esc(s.id)}">＋ &nbsp;Assign Principal</button>` : ''}</div><div class="detail-grid"><section class="panel"><div class="panel-head"><div><div class="panel-title">${esc(s.name)}</div><div class="panel-sub">School Code · ${esc(s.school_code)}</div></div>${statusPill(s.status)}</div><div class="detail-kv">${[['Address', `${s.address || '—'}, ${s.district || '—'}, ${s.state || '—'} ${s.pin || ''}`], ['Main contact', `${s.phone || '—'} · ${s.email || '—'}`], ['Assigned Principal', s.principal], ['Student Capacity', Number(s.capacity || 0).toLocaleString('en-IN')], ['Active Students', Number(s.students || 0).toLocaleString('en-IN')], ['Active Teachers', Number(s.teachers || 0).toLocaleString('en-IN')], ['Active Classes', Number(s.classes || 0).toLocaleString('en-IN')], ['Subscription plan', s.plan], ['Start date', fmtDateWithDay(s.start)], ['Due date', fmtDateWithDay(s.due)]].map(([k, v]) => `<div><div class="kv-label">${esc(k)}</div><div class="kv-value">${esc(v)}</div></div>`).join('')}</div></section><section class="panel"><div class="panel-title">Subscription & status</div><div class="panel-sub">Live school record</div><div style="margin:16px 0">${statusPill(s.status)}</div><div class="kv-label">Current plan</div><div class="kv-value">${esc(s.plan)}</div><div class="kv-label" style="margin-top:14px">Renewal due</div><div class="kv-value">${fmtDateWithDay(s.due)}</div><div style="margin-top:16px"><button class="btn ${s.status === 'Active' ? 'danger' : 'primary'}" data-action="school-status" data-id="${esc(s.id)}">${s.status === 'Active' ? 'Pause school' : 'Activate school'}</button></div></section></div>`;
+        return `${banner()}<div class="head-actions" style="margin:0 0 14px"><button class="btn" data-route="schools">← &nbsp;All schools</button><button class="btn" data-action="edit-school" data-id="${esc(s.id)}">✎ &nbsp;Edit school</button><button class="btn" data-action="edit-officer" data-id="${esc(s.id)}">✎ &nbsp;Grievance officer</button>${s.principal === 'Not assigned' ? `<button class="btn primary" data-action="add-principal" data-school-id="${esc(s.id)}">＋ &nbsp;Assign Principal</button>` : ''}</div><div class="detail-grid"><section class="panel"><div class="panel-head"><div><div class="panel-title">${esc(s.name)}</div><div class="panel-sub">School Code · ${esc(s.school_code)}</div></div>${statusPill(s.status)}</div><div class="detail-kv">${[['Address', `${s.address || '—'}, ${s.district || '—'}, ${s.state || '—'} ${s.pin || ''}`], ['Main contact', `${s.phone || '—'} · ${s.email || '—'}`], ['Assigned Principal', s.principal], ['Student Capacity', Number(s.capacity || 0).toLocaleString('en-IN')], ['Active Students', Number(s.students || 0).toLocaleString('en-IN')], ['Active Teachers', Number(s.teachers || 0).toLocaleString('en-IN')], ['Active Classes', Number(s.classes || 0).toLocaleString('en-IN')], ['Subscription plan', s.plan], ['Start date', fmtDateWithDay(s.start)], ['Due date', fmtDateWithDay(s.due)]].map(([k, v]) => `<div><div class="kv-label">${esc(k)}</div><div class="kv-value">${esc(v)}</div></div>`).join('')}</div></section><section class="panel"><div class="panel-title">Subscription & status</div><div class="panel-sub">Live school record</div><div style="margin:16px 0">${statusPill(s.status)}</div><div class="kv-label">Current plan</div><div class="kv-value">${esc(s.plan)}</div><div class="kv-label" style="margin-top:14px">Renewal due</div><div class="kv-value">${fmtDateWithDay(s.due)}</div><div style="margin-top:16px"><button class="btn ${s.status === 'Active' ? 'danger' : 'primary'}" data-action="school-status" data-id="${esc(s.id)}">${s.status === 'Active' ? 'Pause school' : 'Activate school'}</button></div></section></div>`;
       }
 
       function principalsPage() {
@@ -975,6 +975,43 @@
         modal(old ? 'Edit school' : 'Add a new school', 'Save directly to live platform school registry.', body, { wide: true, submitLabel: old ? 'Save changes' : 'Create school', onSubmit: saveSchool });
       }
 
+      async function openOfficerForm(id) {
+        const sc = schoolById(id);
+        if (!sc) return;
+        const { data: row, error } = await sb.from('school_privacy').select('officer_name, officer_email, officer_phone').eq('school_id', id).maybeSingle();
+        if (error) { notify('Could not load officer details: ' + error.message, 'warning'); return; }
+        const o = row || {};
+        const body = `<form id="officer-form" novalidate><div class="form-grid">
+          <div class="form-field full"><div class="panel-sub">Parents see this contact in the school's Privacy Notice. Use an office email and number, never a personal home number.</div></div>
+          ${field('Officer name', 'officer_name', o.officer_name || '', { full: true, placeholder: 'e.g. School Principal' })}
+          ${field('Officer email', 'officer_email', o.officer_email || '', { type: 'email', full: true, placeholder: 'office@school.edu.in' })}
+          ${field('Officer phone (10 digits)', 'officer_phone', o.officer_phone || '', { type: 'tel', full: true, placeholder: '9876543210' })}
+          <input type="hidden" name="school_id" value="${esc(id)}">
+        </div></form>`;
+        modal('Grievance officer', sc.name, body, { submitLabel: 'Save officer', onSubmit: saveOfficer });
+      }
+
+      async function saveOfficer() {
+        const f = document.getElementById('officer-form');
+        if (!f) return;
+        const d = Object.fromEntries(new FormData(f).entries());
+        const name = (d.officer_name || '').trim(), email = (d.officer_email || '').trim(), phone = (d.officer_phone || '').replace(/\D/g, '');
+        if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { notify('Enter a valid email.', 'warning'); return; }
+        if (phone && phone.length !== 10) { notify('Phone must be 10 digits.', 'warning'); return; }
+        const btn = document.getElementById('modal-submit-btn');
+        if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
+        const row = { school_id: d.school_id, officer_name: name || null, officer_email: email || null, officer_phone: phone || null, updated_at: new Date().toISOString() };
+        const { error } = await sb.from('school_privacy').upsert(row, { onConflict: 'school_id' });
+        if (error) {
+          if (btn) { btn.disabled = false; btn.textContent = 'Save officer'; }
+          notify('Save failed: ' + error.message, 'warning');
+          return;
+        }
+        await recordPlatformAudit('Updated Grievance Officer', 'school_privacy', d.school_id, null, { officer_name: name }, name || 'cleared');
+        closeModal();
+        notify('Grievance officer saved.');
+      }
+
       function openPrincipalForm(preselectedSchoolId = '') {
         const assignedSchoolIds = new Set(db.principals.map(p => p.schoolId));
         const availableSchools = db.schools.filter(s => !assignedSchoolIds.has(s.id));
@@ -1211,6 +1248,7 @@
           case 'edit-principal': openEditPrincipalForm(el.dataset.id); break;
           case 'view-school': selectedSchoolId = el.dataset.id; await go('school-details'); break;
           case 'edit-school': openSchoolForm(el.dataset.id); break;
+          case 'edit-officer': openOfficerForm(el.dataset.id); break;
           case 'school-status': changeSchoolStatus(el.dataset.id); break;
           case 'page': pageNum = Number(el.dataset.page); shell(); break;
           case 'close-modal': closeModal(); break;
